@@ -21,12 +21,13 @@ open3d
 pandas
 scipy
 matplotlib
+plotly
 tqdm
 ```
 
 安装依赖：
 ```bash
-pip install numpy open3d-python pandas scipy matplotlib tqdm
+pip install numpy open3d-python pandas scipy matplotlib plotly tqdm
 ```
 
 ## 项目结构
@@ -36,6 +37,7 @@ scan_context/
 ├── scripts/
 │   ├── scancontext.py      # SC描述符生成与匹配核心算法
 │   ├── context_match.py    # 单帧匹配测试脚本
+│   ├── map_split.py        # 地图分割与关键帧提取脚本
 │   └── config.py           # 全局配置参数
 └── README.md
 ```
@@ -79,6 +81,44 @@ FUSION_THRESH = 0.45       # 融合得分阈值
 ```
 
 ## 使用方法
+
+### 0. 地图预处理与关键帧提取
+
+使用 [map_split.py](scripts/map_split.py) 从全局地图中提取关键帧局部点云并生成描述符数据库：
+
+```python
+# 配置文件路径
+GLOBAL_PCD_PATH = "path/to/all_raw_points.pcd"  # 全局地图点云
+EVO_TXT_PATH = "path/to/trajectory.txt"         # EVO轨迹文件
+OUTPUT_DIR = "path/to/keyframe_local_clouds"    # 输出目录
+```
+
+**关键帧提取参数**：
+```python
+pos_threshold = 2.0        # 位置变化阈值（米）
+rot_threshold_deg = 10.0   # 旋转变化阈值（度）
+min_interval = 0.1         # 最小时间间隔（秒）
+```
+
+运行：
+```bash
+python scripts/map_split.py
+```
+
+**输出内容**：
+- `keyframe_XXXXXX.pcd`：局部点云文件（以关键帧为中心的矩形区域）
+- `keyframe_XXXXXX_context_pc.bin`：Polar Context 描述符
+- `keyframe_XXXXXX_context_cc.bin`：Cartesian Context 描述符
+- `keyframes.txt`：关键帧位姿索引文件
+- 轨迹可视化图（带关键帧标记）
+
+**处理流程**：
+1. 读取 EVO 轨迹文件，提取位姿序列
+2. 根据位置/旋转变化筛选关键帧
+3. 预处理全局点云（降采样、离群点移除）
+4. 对每个关键帧提取局部点云（矩形裁剪）
+5. 生成 PC 和 CC 描述符并保存
+6. 生成关键帧索引文件和轨迹可视化
 
 ### 1. 单帧匹配测试
 
@@ -152,6 +192,21 @@ python scripts/scancontext.py
 
 ## 关键帧文件格式
 
+### EVO 轨迹文件格式
+
+输入的 EVO 轨迹文件格式（空格分隔）：
+```
+timestamp x y z qx qy qz qw
+1234567890.123 1.0 2.0 0.0 0.0 0.0 0.0 1.0
+```
+
+字段说明：
+- `timestamp`: 时间戳（秒）
+- `x, y, z`: 位置坐标（米）
+- `qx, qy, qz, qw`: 四元数姿态
+
+### 关键帧索引文件格式
+
 `keyframes.txt` 格式（空格分隔）：
 ```
 timestamp x y z qx qy qz qw filename
@@ -193,9 +248,18 @@ Global Orientation: 2.345 rad
 ## 注意事项
 
 - 确保点云文件为 `.pcd` 格式
-- 描述符文件需预先生成（`*_context_pc.bin`、`*_context_cc.bin`）
+- 使用 map_split.py 预先生成描述符数据库（`*_context_pc.bin`、`*_context_cc.bin`）
 - 关键帧位姿文件必须与点云文件对应
 - 坐标系转换矩阵 `R_cam_to_lidar` 需根据实际传感器配置调整
+- EVO 轨迹文件的四元数格式为 `[x, y, z, w]`
+- 关键帧提取的矩形裁剪范围由 `LOCAL_RADIUS` 参数控制（前后左右各 ±radius 米）
+
+## 完整工作流程
+
+1. **准备数据**：全局地图点云 + EVO 轨迹文件
+2. **地图预处理**：运行 `map_split.py` 生成关键帧数据库
+3. **单帧测试**：使用 `context_match.py` 验证匹配效果
+4. **全局重定位**：使用 `scancontext.py` 进行实时定位
 
 ## 参考文献
 
